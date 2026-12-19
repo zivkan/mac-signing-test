@@ -1,0 +1,26 @@
+name: macOS signing repro
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  repro:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+      - name: Runner and SDK versions
+        run: |
+          sw_vers
+          dotnet --info
+      - name: Build timestamp certificate chain
+        run: dotnet run --project SigningRepro.csproj --configuration Release
