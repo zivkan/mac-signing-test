@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -27,6 +28,13 @@ var results = new List<(string Name, bool Passed)>
     Run("4. As 1, but revocation checking disabled",
         supplyIntermediate: false, applicationPolicy: true, X509RevocationMode.NoCheck),
 };
+
+// Cross-check with Apple's own tool, so .NET isn't involved in building the chain.
+if (OperatingSystem.IsMacOS())
+{
+    results.Add(VerifyCert("5. macOS `security verify-cert`, intermediate via AIA only", supplyIntermediate: false));
+    results.Add(VerifyCert("6. macOS `security verify-cert`, intermediate supplied", supplyIntermediate: true));
+}
 
 Console.WriteLine("Summary:");
 foreach (var (name, passed) in results)
@@ -99,6 +107,65 @@ return 0;
     Console.WriteLine($"   => {(passed ? "PASS" : "FAIL")}");
     Console.WriteLine();
     return (name, passed);
+}
+
+(string, bool) VerifyCert(string name, bool supplyIntermediate)
+{
+    Console.WriteLine($"== {name}");
+    string prefix = $"/{Guid.NewGuid():N}";
+    using var hierarchy = Hierarchy.Create(server, prefix);
+    server.ResetCounts();
+
+    string dir = Directory.CreateTempSubdirectory("signing-repro").FullName;
+    try
+    {
+        string leafPath = Path.Combine(dir, "leaf.cer");
+        string intermediatePath = Path.Combine(dir, "intermediate.cer");
+        string rootPath = Path.Combine(dir, "root.cer");
+        File.WriteAllBytes(leafPath, hierarchy.Leaf.RawData);
+        File.WriteAllBytes(intermediatePath, hierarchy.Intermediate.RawData);
+        File.WriteAllBytes(rootPath, hierarchy.Root.RawData);
+
+        // Leaf first; additional -c certificates are available as intermediates. -r anchors trust to this root only.
+        var startInfo = new ProcessStartInfo("/usr/bin/security") { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (string arg in (string[])["verify-cert", "-c", leafPath])
+        {
+            startInfo.ArgumentList.Add(arg);
+        }
+        if (supplyIntermediate)
+        {
+            startInfo.ArgumentList.Add("-c");
+            startInfo.ArgumentList.Add(intermediatePath);
+        }
+        foreach (string arg in (string[])["-r", rootPath, "-p", "basic"])
+        {
+            startInfo.ArgumentList.Add(arg);
+        }
+
+        Console.WriteLine($"   security {string.Join(' ', startInfo.ArgumentList)}");
+        using Process process = Process.Start(startInfo)!;
+        Task<string> stdout = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderr = process.StandardError.ReadToEndAsync();
+        process.WaitForExit();
+        foreach (string line in (stdout.Result + stderr.Result).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            Console.WriteLine($"   {line.TrimEnd()}");
+        }
+        Console.WriteLine($"   exit code = {process.ExitCode}");
+        foreach (var (path, count) in server.GetCounts())
+        {
+            Console.WriteLine($"   HTTP {path.Replace(prefix, "")}: {count}");
+        }
+
+        bool passed = process.ExitCode == 0;
+        Console.WriteLine($"   => {(passed ? "PASS" : "FAIL")}");
+        Console.WriteLine();
+        return (name, passed);
+    }
+    finally
+    {
+        Directory.Delete(dir, recursive: true);
+    }
 }
 
 sealed class Hierarchy : IDisposable

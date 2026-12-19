@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15-intel, macos-15]
+        runner: [macos-15-intel, macos-15, ubuntu-latest]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 5
     steps:
@@ -20,7 +20,7 @@ jobs:
           dotnet-version: '11.0.x'
       - name: Runner and SDK versions
         run: |
-          sw_vers
+          sw_vers || cat /etc/os-release
           dotnet --info
       - name: Build timestamp certificate chain
         run: dotnet run --project SigningRepro.csproj --configuration Release

@@ -7,7 +7,8 @@ runner moved from macOS 15.7.9 to 15.8.3.
 
 It's a .NET 11 console app with no `PackageReference`s. It doesn't modify the
 keychain. Run it locally with `dotnet run --project SigningRepro.csproj`, or use
-the **macOS signing repro** workflow, which runs on Intel and Arm macOS 15.
+the **macOS signing repro** workflow, which runs on Intel and Arm macOS 15, plus
+Ubuntu as a control.
 
 ## What it does
 
@@ -37,9 +38,16 @@ can't leak between scenarios.
 | 2 | Intermediate supplied in `ExtraStore` | Fetching the AIA intermediate over loopback fails |
 | 3 | No timestamping EKU application policy | EKU checks are stricter (intermediate has no EKU) |
 | 4 | Revocation checking disabled | Revocation handling changed |
+| 5 | macOS only: `security verify-cert` with the leaf only | Same failure without .NET building the chain |
+| 6 | macOS only: `security verify-cert` with the intermediate supplied | Control for 5 |
 
 The process exits 1 if scenario 1 fails (reproduced) and 0 otherwise. Logs show
 chain and element statuses, plus each HTTP request the OS made.
+
+On Linux, .NET's OpenSSL backend downloads AIA intermediates itself. On macOS,
+.NET passes chain building, including any downloads, to Apple's `SecTrust`.
+Scenarios 5 and 6 run Apple's `security` tool against the same certificates and
+server, which separates .NET behavior from macOS behavior.
 
 ## Known difference from NuGet
 
