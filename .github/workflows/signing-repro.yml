@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15-intel, macos-15, ubuntu-latest]
+        runner: [macos-15-intel, macos-15, macos-26, ubuntu-latest]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 5
     steps:
@@ -24,3 +24,6 @@ jobs:
           dotnet --info
       - name: Build timestamp certificate chain
         run: dotnet run --project SigningRepro.csproj --configuration Release
+      - name: trustd log
+        if: always() && runner.os == 'macOS'
+        run: log show --last 10m --info --debug --style compact --predicate 'process == "trustd"' | grep -iE 'caissuer|http|fetch|network|url' | tail -n 300 || true
